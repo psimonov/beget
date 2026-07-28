@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify tag belongs to main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          manifest="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          test "$version" = "$manifest"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe", archive: zip }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: "", archive: tar }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, ext: "", archive: tar }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, ext: "", archive: tar }
+          - { os: macos-latest, target: aarch64-apple-darwin, ext: "", archive: tar }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: houseabsolute/actions-rust-cross@v1
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          toolchain: 1.95.0
+          args: --release --locked
+          strip: true
+      - name: Package Unix
+        if: matrix.archive == 'tar'
+        shell: bash
+        run: |
+          name="beget-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/beget" "beget-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/beget" "$name/"
+          cp README.md LICENSE "$name/"
+          cp -R docs "$name/"
+          tar -czf "$name.tar.gz" "$name"
+      - name: Package Windows
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $name = "beget-$env:GITHUB_REF_NAME-${{ matrix.target }}"
+          Copy-Item "target/${{ matrix.target }}/release/beget.exe" "beget-${{ matrix.target }}.exe"
+          New-Item -ItemType Directory $name
+          Copy-Item "target/${{ matrix.target }}/release/beget.exe" $name
+          Copy-Item README.md,LICENSE $name
+          Copy-Item docs $name -Recurse
+          Compress-Archive $name "$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beget-${{ matrix.target }}
+          path: |
+            beget-${{ matrix.target }}${{ matrix.ext }}
+            beget-*.zip
+            beget-*.tar.gz
+
+  publish:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: beget-*
+          merge-multiple: true
+      - name: Checksums
+        run: sha256sum beget-* > SHA256SUMS
+      - name: Sign checksums
+        env:
+          SIGNING_KEY: ${{ secrets.ED25519_SIGNING_KEY }}
+        run: |
+          test -n "$SIGNING_KEY"
+          printf '%s' "$SIGNING_KEY" > signing.key
+          openssl pkeyutl -sign -inkey signing.key -rawin -in SHA256SUMS -out SHA256SUMS.sig
+          rm -f signing.key
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            beget-*
+            SHA256SUMS
+            SHA256SUMS.sig
+          generate_release_notes: true
+          prerelease: false

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/psimonov/beget/main/schema/zone.schema.json",
+  "title": "Beget DNS zone",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "zone", "records"],
+  "properties": {
+    "$schema": { "type": "string", "format": "uri" },
+    "schemaVersion": { "const": 1 },
+    "zone": { "type": "string", "minLength": 3 },
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "type", "value"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["A", "MX", "TXT", "CNAME", "NS"] },
+          "value": { "type": "string", "minLength": 1 },
+          "priority": { "type": "integer", "minimum": 0, "maximum": 65535 }
+        }
+      }
+    }
+  }
+}

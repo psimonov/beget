@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "schedule": ["before 5am on the first day of the month"],
+  "prConcurrentLimit": 1,
+  "rangeStrategy": "bump",
+  "packageRules": [
+    {
+      "matchManagers": ["cargo", "github-actions"],
+      "groupName": "monthly dependencies"
+    }
+  ]
+}
