@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,6 +19,7 @@ jobs:
           fetch-depth: 0
       - name: Verify tag belongs to main
         run: |
+          test "$GITHUB_REF_TYPE" = "tag"
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - id: version
